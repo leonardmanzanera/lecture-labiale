@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light only">
+  <title>Lecture labiale</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23171717'/%3E%3Cpath d='M7 16c3-4 6-5 9-3 3-2 6-1 9 3-3 4-6 5-9 5s-6-1-9-5z' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M8 16h16' stroke='%23fff' stroke-width='1.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="nav__inner">
+      <a class="brand" href="#" data-action="accueil" aria-label="Lecture labiale, accueil">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6"/><path d="M7 16c3-4 6-5 9-3 3-2 6-1 9 3-3 4-6 5-9 5s-6-1-9-5z"/><path d="M8 16h16"/></svg>
+        <span>Lecture labiale</span>
+      </a>
+      <span class="badge badge--mono" title="Les vidéos et les calculs restent sur cet ordinateur">100&nbsp;% local</span>
+      <div class="nav__right">
+        <span class="mono mute" id="nav-device">…</span>
+        <button class="btn btn--ghost" type="button" data-action="methode">Méthode et limites</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================================================== DÉPÔT -->
+    <section class="view" id="vue-depot" aria-labelledby="titre-depot">
+      <div class="intro">
+        <p class="eyebrow">Vidéo muette → texte</p>
+        <h1 id="titre-depot">Retrouver les paroles à partir des lèvres.</h1>
+        <p class="lead">Déposez une vidéo où l’on voit une personne parler. Le modèle suit le mouvement de ses lèvres, image par image, et en déduit le texte. Il n’écoute jamais le son.</p>
+      </div>
+
+      <div class="layout-depot">
+        <form class="card card--lg" id="form-analyse" novalidate>
+          <label class="dropzone" id="dropzone" for="input-video">
+            <input type="file" id="input-video" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv,.avi" hidden>
+            <div class="dropzone__empty">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+              <p class="dropzone__title">Glissez une vidéo ici ou <span class="link">parcourez vos fichiers</span></p>
+              <p class="mute small">MP4, MOV ou WebM · 30&nbsp;s à 2&nbsp;min conseillé · 5&nbsp;min maximum</p>
+            </div>
+            <div class="dropzone__file" hidden>
+              <video id="apercu" muted playsinline preload="metadata"></video>
+              <div class="dropzone__meta">
+                <p class="strong" id="fichier-nom"></p>
+                <p class="mono mute" id="fichier-infos"></p>
+                <span class="link small">Changer de vidéo</span>
+              </div>
+            </div>
+          </label>
+          <p class="field-error" id="erreur-fichier" role="alert" hidden></p>
+
+          <fieldset class="field">
+            <legend>Langue parlée</legend>
+            <div class="segmented" id="choix-langue">
+              <label><input type="radio" name="langue" value="en" checked><span>Anglais</span></label>
+              <label><input type="radio" name="langue" value="fr"><span>Français</span></label>
+            </div>
+            <p class="hint" id="hint-langue"></p>
+          </fieldset>
+
+          <fieldset class="field">
+            <legend>Qualité</legend>
+            <div class="segmented">
+              <label><input type="radio" name="qualite" value="rapide" checked><span>Rapide</span></label>
+              <label><input type="radio" name="qualite" value="approfondi"><span>Approfondie</span></label>
+            </div>
+            <p class="hint" id="hint-qualite"></p>
+          </fieldset>
+
+          <fieldset class="field">
+            <legend>Taux de réussite</legend>
+            <label class="check">
+              <input type="checkbox" id="mesurer" checked>
+              <span>Comparer le résultat à ce qui a vraiment été dit</span>
+            </label>
+            <div class="sub-options" id="options-reference">
+              <label class="radio-line">
+                <input type="radio" name="source_ref" value="auto" checked>
+                <span><strong>Depuis l’audio de la vidéo</strong> <span class="mute">: Whisper transcrit le son, s’il y en a. Le son sert uniquement à la mesure.</span></span>
+              </label>
+              <label class="radio-line">
+                <input type="radio" name="source_ref" value="texte">
+                <span><strong>Depuis un texte que je colle</strong> <span class="mute">: utile pour une vidéo réellement muette.</span></span>
+              </label>
+              <textarea id="reference" rows="4" placeholder="Collez ici le texte prononcé dans la vidéo…" hidden></textarea>
+            </div>
+          </fieldset>
+
+          <div class="actions">
+            <button class="btn btn--primary btn--lg" type="submit" id="btn-lancer" disabled>Lancer la lecture labiale</button>
+            <p class="mute small" id="estimation"></p>
+          </div>
+        </form>
+
+        <aside class="stack">
+          <div class="card">
+            <p class="eyebrow">À quoi s’attendre</p>
+            <h2 class="h-sm">Mesuré sur des vidéos réelles, sans le son.</h2>
+            <div class="expect" id="attentes"></div>
+            <p class="mute small">« Mots retrouvés » : part des mots réellement prononcés que le modèle restitue. Détail dans <a href="#" data-action="methode" class="link">Méthode et limites</a>.</p>
+          </div>
+          <div class="card">
+            <p class="eyebrow">Pour un bon résultat</p>
+            <ul class="tips">
+              <li>Un visage de face ou de trois quarts, bouche bien visible.</li>
+              <li>Une seule personne qui parle à l’écran, bonne lumière.</li>
+              <li>Un débit naturel ; les noms propres et les chiffres sont les plus difficiles.</li>
+              <li>Le son n’est pas utilisé : une vidéo muette convient parfaitement.</li>
+            </ul>
+          </div>
+          <div class="card" id="carte-recentes" hidden>
+            <p class="eyebrow">Analyses récentes</p>
+            <ul class="recent" id="recentes"></ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================================================== TRAITEMENT -->
+    <section class="view" id="vue-traitement" hidden aria-labelledby="titre-traitement">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow" id="trt-contexte"></p>
+          <h1 class="h-lg" id="titre-traitement">Lecture en cours.</h1>
+        </div>
+      </div>
+      <div class="layout-trt">
+        <div class="card card--flush">
+          <video id="trt-video" muted loop playsinline autoplay></video>
+        </div>
+        <div class="card card--lg">
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="barre">
+            <div class="progress__bar" id="barre-remplie"></div>
+          </div>
+          <div class="progress__meta">
+            <span class="h-md" id="pourcent">0&nbsp;%</span>
+            <span class="mono mute" id="temps"></span>
+          </div>
+          <ol class="steps" id="etapes">
+            <li data-step="attente">En file d’attente</li>
+            <li data-step="chargement">Chargement du modèle</li>
+            <li data-step="visage">Repérage du visage, image par image</li>
+            <li data-step="bouche">Recadrage des lèvres</li>
+            <li data-step="lecture">Lecture des lèvres, passage par passage</li>
+            <li data-step="reference">Calcul du taux de réussite</li>
+          </ol>
+          <p class="mono mute small" id="trt-message" aria-live="polite"></p>
+          <p class="mute small">Vous pouvez laisser cette page ouverte : le calcul se fait sur cet ordinateur, sans envoi en ligne.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================== RÉSULTAT -->
+    <section class="view" id="vue-resultat" hidden aria-labelledby="titre-resultat">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow" id="res-contexte"></p>
+          <h1 class="h-lg" id="titre-resultat"></h1>
+          <div class="badges" id="res-badges"></div>
+        </div>
+        <div class="toolbar">
+          <button class="btn" type="button" data-action="copier">Copier le texte</button>
+          <a class="btn" id="lien-srt" href="#" download>Sous-titres .srt</a>
+          <a class="btn" id="lien-txt" href="#" download>Texte .txt</a>
+          <button class="btn btn--primary" type="button" data-action="nouvelle">Nouvelle analyse</button>
+        </div>
+      </div>
+
+      <div class="notice" id="res-alertes" hidden></div>
+
+      <div class="layout-res">
+        <div class="stack sticky">
+          <div class="card card--flush player">
+            <video id="res-video" controls muted playsinline preload="auto"></video>
+            <p class="caption-overlay" id="sous-titre" aria-hidden="true"></p>
+          </div>
+          <div class="card mouth">
+            <video id="res-bouche" muted playsinline preload="auto"></video>
+            <div>
+              <p class="strong small">Ce que voit le modèle</p>
+              <p class="mute small">La bouche recadrée et alignée, en niveaux de gris, 25&nbsp;images par seconde. Si ce carré ne montre pas des lèvres nettes, le texte ne peut pas être bon.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card card--lg">
+            <div class="card-head">
+              <h2 class="h-sm">Transcription</h2>
+              <div class="legend">
+                <span><i class="dot dot--haute"></i>fiable</span>
+                <span><i class="dot dot--moyenne"></i>à vérifier</span>
+                <span><i class="dot dot--faible"></i>douteux</span>
+              </div>
+            </div>
+            <p class="mute small">Cliquez sur un passage pour le revoir. La fiabilité vient du score interne du modèle : c’est un indice, pas une garantie.</p>
+            <ol class="segments" id="segments"></ol>
+          </div>
+
+          <div class="card card--lg" id="carte-eval">
+            <div class="card-head">
+              <h2 class="h-sm">Taux de réussite</h2>
+              <span class="mono mute small" id="eval-source"></span>
+            </div>
+            <div id="eval-contenu"></div>
+            <details class="ref-edit" id="ref-edit">
+              <summary id="ref-edit-titre">Comparer à un autre texte de référence</summary>
+              <textarea id="ref-nouvelle" rows="4" placeholder="Collez le texte réellement prononcé…"></textarea>
+              <div class="actions-inline">
+                <button class="btn btn--primary" type="button" data-action="evaluer-texte">Calculer</button>
+                <button class="btn" type="button" data-action="evaluer-audio" id="btn-eval-audio">Utiliser l’audio de la vidéo</button>
+                <span class="mute small" id="eval-etat" aria-live="polite"></span>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================== ERREUR -->
+    <section class="view" id="vue-erreur" hidden>
+      <div class="card card--lg error-card">
+        <p class="eyebrow">Analyse interrompue</p>
+        <h1 class="h-lg">La lecture n’a pas pu aboutir.</h1>
+        <p id="erreur-message"></p>
+        <button class="btn btn--primary" type="button" data-action="nouvelle">Essayer avec une autre vidéo</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="modal" id="methode" aria-labelledby="titre-methode">
+    <div class="modal__head">
+      <h2 class="h-md" id="titre-methode">Méthode et limites.</h2>
+      <button class="icon-btn" type="button" data-action="fermer" aria-label="Fermer">×</button>
+    </div>
+    <div class="modal__body prose">
+      <h3>Ce que fait l’application</h3>
+      <ol>
+        <li><strong>Repérage du visage</strong> sur chaque image (MediaPipe) : yeux, nez et centre de la bouche.</li>
+        <li><strong>Recadrage des lèvres</strong> : le visage est aligné sur un visage moyen puis un carré de 96&nbsp;×&nbsp;96&nbsp;pixels est découpé autour de la bouche.</li>
+        <li><strong>Découpage en passages</strong> de 3 à 9&nbsp;s, aux moments où les lèvres bougent le moins (pauses probables).</li>
+        <li><strong>Lecture</strong> : un réseau de neurones (Conformer) transforme les images en texte, aidé d’un modèle de langue qui privilégie les phrases plausibles.</li>
+      </ol>
+      <h3>Les modèles</h3>
+      <p>Travaux de recherche de P.&nbsp;Ma, S.&nbsp;Petridis et M.&nbsp;Pantic (Imperial College London), distribués pour un usage non commercial.</p>
+      <ul>
+        <li><strong>Anglais</strong> : Auto-AVSR, entraîné sur des milliers d’heures de vidéo ; 19,1&nbsp;% d’erreur de mots publiés sur le test LRS3 (conférences TED).</li>
+        <li><strong>Français</strong> : modèle multilingue entraîné sur CMU-MOSEAS, un corpus bien plus petit ; 58,6&nbsp;% d’erreur de mots publiés. Un second modèle français (AV-HuBERT MuAViC) a été testé sur les mêmes vidéos et donne de moins bons résultats.</li>
+      </ul>
+      <h3>Comment le taux de réussite est calculé</h3>
+      <p>Le texte lu est comparé mot à mot à une référence (texte collé, ou transcription de l’audio par Whisper). Les deux textes sont d’abord normalisés : minuscules, ponctuation retirée, nombres écrits en lettres.</p>
+      <ul>
+        <li><strong>Mots retrouvés</strong> = mots corrects ÷ mots de la référence.</li>
+        <li><strong>Taux d’erreur de mots (WER)</strong> = (mots remplacés + oubliés + ajoutés) ÷ mots de la référence. Il peut dépasser 100&nbsp;% si le modèle ajoute beaucoup de mots.</li>
+      </ul>
+      <p>Quand la référence vient de Whisper, elle contient elle-même quelques erreurs, en particulier sur les noms propres : le taux affiché est une estimation.</p>
+      <h3>Limites à connaître</h3>
+      <ul>
+        <li>Beaucoup de sons se ressemblent sur les lèvres (p, b, m ; f, v) : le modèle de langue tranche, parfois mal, et produit alors une phrase plausible mais fausse.</li>
+        <li>Les noms propres, les chiffres et le vocabulaire spécialisé sont les plus fragiles.</li>
+        <li>Plusieurs visages à l’écran : l’application lit le plus grand.</li>
+        <li>Profil, main devant la bouche, image floue ou sombre : la lecture se dégrade fortement.</li>
+      </ul>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="mesures.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

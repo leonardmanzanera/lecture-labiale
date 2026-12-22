@@ -1,0 +1,17 @@
+# Poids des modèles (1,6 Go) : se téléchargent avec scripts/telecharger_modeles.py
+models/
+.pytest_cache/
+
+# Vidéos envoyées et analyses (données personnelles) : ne jamais publier
+out/
+*.mov
+*.MOV
+*.mp4
+
+# Fichiers locaux
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.claude/

@@ -1,0 +1,19 @@
+# Python 3.10 à 3.12 conseillé (MediaPipe 0.10.21 n'existe pas encore pour 3.13)
+torch>=2.2
+torchvision>=0.17
+torchaudio>=2.2
+mediapipe==0.10.21
+numpy<2
+opencv-python-headless>=4.8
+scikit-image>=0.21
+scipy>=1.10
+six>=1.16
+sentencepiece>=0.1.99
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+jiwer>=3.0
+num2words>=0.5.13
+faster-whisper>=1.0
+gdown>=5.0
+pillow>=10
