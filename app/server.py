@@ -34,6 +34,7 @@ from engine.lipreader import (  # noqa: E402
     LANGUAGES,
     QUALITIES,
     LipReader,
+    Preparation,
     LipReadingError,
     beam_for,
     has_audio_track,
@@ -51,6 +52,8 @@ MAX_DURATION_S = int(os.environ.get("LECTURE_LABIALE_MAX_S", "300"))
 FILE_MAX = int(os.environ.get("LECTURE_LABIALE_FILE_MAX", "0"))
 RETENTION_MIN = int(os.environ.get("LECTURE_LABIALE_RETENTION_MIN", "0"))
 EN_LIGNE = os.environ.get("LECTURE_LABIALE_EN_LIGNE", "") == "1"
+# Hugging Face gratuit (ZeroGPU) : la lecture est demandée par le navigateur du visiteur, voir app_space.py
+GPU_PARTAGE = os.environ.get("LECTURE_LABIALE_GPU_PARTAGE", "") == "1"
 ALLOWED_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
 
 # Poids de chaque étape dans la barre de progression
@@ -83,7 +86,7 @@ class Job:
     reference_auto: bool
     has_audio: bool
     duration: float
-    status: str = "en_attente"  # en_attente | en_cours | termine | erreur
+    status: str = "en_attente"  # en_attente | en_cours | a_lire (GPU partagé) | termine | erreur
     stage: str = "attente"
     progress: float = 0.0
     message: str = "En file d'attente"
@@ -94,6 +97,8 @@ class Job:
     reference: dict | None = None
     evaluation: dict | None = None
     error: str | None = None
+    prep: Preparation | None = None
+    ready: float | None = None  # préparation finie, lecture GPU pas encore demandée
 
     def public(self, position: int | None = None) -> dict:
         return {
@@ -143,17 +148,7 @@ def _compute_reference(job: Job) -> None:
         job.evaluation = evaluate(job.reference["text"], job.result["text"], job.language)
 
 
-def _run(job: Job) -> None:
-    job.status = "en_cours"
-    job.started = time.time()
-    _set_progress(job, "chargement", 0.2, "Chargement du modèle de lecture labiale")
-    reader = LipReader.get(job.language, beam_for(job.quality, job.language))
-    _set_progress(job, "chargement", 1.0, "Modèle prêt")
-
-    res = reader.transcribe(job.video_path, lambda s, f, m: _set_progress(job, s, f, m))
-    if res.patches is not None:
-        write_mouth_video(res.patches, job.video_path.parent / "bouche.mp4")
-    job.result = res.to_dict()
+def _finish(job: Job) -> None:
     try:
         _compute_reference(job)
     except Exception as exc:  # la lecture reste valable même si l'évaluation échoue
@@ -163,6 +158,83 @@ def _run(job: Job) -> None:
     job.status = "termine"
     job.message = "Analyse terminée"
     job.finished = time.time()
+
+
+def _run(job: Job) -> None:
+    if job.result is not None:  # retour du GPU partagé : il ne reste que le taux de réussite
+        _finish(job)
+        return
+    job.status = "en_cours"
+    job.started = time.time()
+    _set_progress(job, "chargement", 0.2, "Chargement du modèle de lecture labiale")
+    # GPU partagé : un seul lecteur par langue, chargé au démarrage ; le faisceau est réglé au moment de lire
+    reader = LipReader.get(job.language, beam_for("rapide" if GPU_PARTAGE else job.quality, job.language))
+    _set_progress(job, "chargement", 1.0, "Modèle prêt")
+
+    if GPU_PARTAGE:
+        job.prep = reader.prepare(job.video_path, lambda s, f, m: _set_progress(job, s, f, m))
+        write_mouth_video(job.prep.patches, job.video_path.parent / "bouche.mp4")
+        _set_progress(job, "lecture", 0.0, "En attente d'un processeur graphique partagé")
+        job.ready = time.time()
+        job.status = "a_lire"
+        return
+
+    res = reader.transcribe(job.video_path, lambda s, f, m: _set_progress(job, s, f, m))
+    if res.patches is not None:
+        write_mouth_video(res.patches, job.video_path.parent / "bouche.mp4")
+    job.result = res.to_dict()
+    _finish(job)
+
+
+def _gpu_error(exc: Exception) -> str:
+    """Traduit les refus de ZeroGPU, dont les messages d'origine sont en anglais et en HTML."""
+    kind = type(exc).__name__
+    if "Quota" in kind or "Credits" in kind or "quota" in str(exc).lower():
+        return (
+            "Votre temps de calcul gratuit du jour est épuisé. Connectez-vous à un compte Hugging Face gratuit "
+            "pour en avoir davantage, ou réessayez demain."
+        )
+    if "QueueTimeout" in kind or "No GPU" in str(exc):
+        return "Aucun processeur graphique n'est disponible pour le moment. Réessayez dans quelques minutes."
+    return "La lecture sur le processeur graphique a échoué. Réessayez dans quelques minutes."
+
+
+def lire_sur_gpu(job_id: str, reader_fn) -> str:
+    """Étape de lecture, lancée par la requête du visiteur pour utiliser son propre quota GPU.
+
+    reader_fn(langue, faisceau, passages) produit un (texte, score) par passage lisible.
+    """
+    job = JOBS.get(job_id)
+    if job is None:
+        return "introuvable"
+    with LOCK:  # une seule lecture, même si la page est ouverte deux fois
+        if job.status != "a_lire" or job.prep is None:
+            return job.status
+        job.status = "en_cours"
+        prep, job.prep = job.prep, None
+    try:
+        beam = beam_for(job.quality, job.language)
+        passages = prep.passages()
+        kept = [k for k, p in enumerate(passages) if p is not None]
+        readings: list[tuple[str, float | None]] = [("", None)] * len(passages)
+        t0 = time.perf_counter()
+        done = 0
+        if kept:
+            # Parcourir le générateur jusqu'au bout : c'est sa fin qui libère le GPU
+            for reading in reader_fn(job.language, beam, [passages[k] for k in kept]):
+                readings[kept[done]] = reading
+                done += 1
+                _set_progress(job, "lecture", done / len(kept), f"Lecture des lèvres : passage {done} sur {len(kept)}")
+        if done != len(kept):
+            raise RuntimeError(f"lecture interrompue : {done} passages sur {len(kept)}")
+        reader = LipReader.get(job.language, beam_for("rapide", job.language))
+        job.result = reader.assemble(prep, readings, time.perf_counter() - t0, beam).to_dict()
+    except Exception as exc:
+        traceback.print_exc()
+        job.error, job.finished, job.status = _gpu_error(exc), time.time(), "erreur"
+        return job.status
+    QUEUE.put(job.id)  # taux de réussite par Whisper : processeur, hors du temps GPU
+    return "lu"
 
 
 def _worker() -> None:
@@ -193,7 +265,12 @@ def purger(maintenant: float | None = None) -> int:
     """Efface les vidéos et résultats terminés depuis plus de RETENTION_MIN minutes."""
     limite = (maintenant or time.time()) - RETENTION_MIN * 60
     with LOCK:
-        perimes = [j for j in JOBS.values() if j.finished is not None and j.finished < limite]
+        # « a_lire » : page fermée avant la lecture, l'analyse ne finira jamais
+        perimes = [
+            j for j in JOBS.values()
+            if (j.finished is not None and j.finished < limite)
+            or (j.status == "a_lire" and j.ready is not None and j.ready < limite)
+        ]
         for job in perimes:
             del JOBS[job.id]
     for job in perimes:
@@ -217,7 +294,11 @@ if RETENTION_MIN > 0:
 # API
 # --------------------------------------------------------------------------------------
 
-app = FastAPI(title="Lecture labiale", docs_url="/api/docs", redoc_url=None)
+if GPU_PARTAGE:
+    from gradio import Server as FastAPIServer  # FastAPI + file d'attente Gradio, exigée par ZeroGPU
+else:
+    FastAPIServer = FastAPI
+app = FastAPIServer(title="Lecture labiale", docs_url="/api/docs", redoc_url=None)
 proteger(app)
 
 
@@ -246,6 +327,7 @@ def etat() -> dict:
         "ffmpeg": shutil.which("ffmpeg") is not None,
         "file_attente": len(WAITING),
         "en_ligne": EN_LIGNE,
+        "gpu_partage": GPU_PARTAGE,
         "conservation_min": RETENTION_MIN,
         "max_mo": MAX_UPLOAD_MB,
         "max_s": MAX_DURATION_S,
@@ -421,7 +503,22 @@ async def http_error(_req, exc: HTTPException):
     return JSONResponse({"erreur": exc.detail}, status_code=exc.status_code)
 
 
-app.mount("/", StaticFiles(directory=APP_DIR / "static", html=True), name="static")
+if GPU_PARTAGE:
+    # Pas de montage sur « / » : il masquerait les adresses internes de Gradio
+    @app.get("/", include_in_schema=False)
+    def accueil():
+        return FileResponse(APP_DIR / "static" / "index.html")
+
+    def _servir(chemin: Path):
+        return lambda: FileResponse(chemin)
+
+    for _f in (APP_DIR / "static").iterdir():
+        if _f.is_dir():
+            app.mount(f"/{_f.name}", StaticFiles(directory=_f), name=_f.name)
+        elif _f.name != "index.html":
+            app.get(f"/{_f.name}", include_in_schema=False)(_servir(_f))
+else:
+    app.mount("/", StaticFiles(directory=APP_DIR / "static", html=True), name="static")
 
 
 if __name__ == "__main__":

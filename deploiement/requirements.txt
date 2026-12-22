@@ -1,0 +1,22 @@
+# Dépendances de la version Hugging Face (ZeroGPU), figées et testées ensemble sous Python 3.12.
+# gradio et spaces sont fixés par README-space.md et par Hugging Face.
+torch==2.13.0
+torchvision==0.28.0
+torchaudio==2.11.1
+mediapipe==0.10.21
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+scikit-image==0.26.0
+scipy==1.17.1
+six==1.17.0
+sentencepiece==0.2.3
+jiwer==4.0.0
+num2words==0.5.14
+faster-whisper==1.2.1
+gdown==7.0.1
+pillow==13.0.0
+python-multipart
+av==18.1.1
+ctranslate2==4.9.4
+onnxruntime==1.32.0
+protobuf==4.25.9

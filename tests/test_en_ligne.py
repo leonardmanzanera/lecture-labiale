@@ -74,3 +74,71 @@ def test_purge(monkeypatch, tmp_path, age_min, efface):
     s.purger()
     assert dossier.exists() is not efface
     assert ("abc" in s.JOBS) is not efface
+
+
+# ---------------------------------------------------------------- GPU partagé (Hugging Face gratuit)
+
+def test_cookie_dans_un_cadre(monkeypatch, tmp_path):
+    monkeypatch.setenv("LECTURE_LABIALE_CADRE", "1")
+    client = TestClient(charger(monkeypatch, tmp_path, CODE="abc").app)
+    r = client.post("/connexion", data={"code": "abc"}, headers={"x-forwarded-proto": "https"}, follow_redirects=False)
+    cookie = r.headers["set-cookie"].lower()
+    assert "samesite=none" in cookie and "secure" in cookie and "partitioned" in cookie
+
+
+class LecteurFactice:
+    @staticmethod
+    def assemble(prep, readings, _seconds, _beam):
+        class R:
+            @staticmethod
+            def to_dict():
+                return {"text": " ".join(t for t, _ in readings if t)}
+        return R
+
+
+def travail(s, tmp_path):
+    import numpy as np
+
+    detected = np.ones(300, dtype=bool)
+    detected[100:200] = False  # visage absent au milieu
+    job = s.Job("abc", "a.mp4", tmp_path / "abc" / "source.mp4", "en", "rapide", None, False, False, 12.0)
+    job.prep = s.Preparation(np.zeros((300, 96, 96), np.uint8), detected, {}, [(0, 100), (100, 200), (200, 300)], 1.0)
+    job.status, job.ready = "a_lire", time.time()
+    s.JOBS["abc"] = job
+    return job
+
+
+def test_lecture_gpu(monkeypatch, tmp_path):
+    s = charger(monkeypatch, tmp_path)
+    monkeypatch.setattr(s.LipReader, "get", lambda *_: LecteurFactice)
+    job = travail(s, tmp_path)
+    assert s.lire_sur_gpu("abc", lambda _l, _b, ps: ((f"p{len(p)}", -1.0) for p in ps)) == "lu"
+    assert job.result["text"] == "p100 p100" and job.prep is None  # passage sans visage ignoré
+    s.QUEUE.join()
+    assert job.status == "termine"
+    assert s.lire_sur_gpu("abc", None) == "termine"  # deuxième demande sans effet
+    assert s.lire_sur_gpu("inconnu", None) == "introuvable"
+
+
+def test_quota_gpu_epuise(monkeypatch, tmp_path):
+    s = charger(monkeypatch, tmp_path)
+    job = travail(s, tmp_path)
+
+    class ZeroGPUQuotaExceeded(Exception):
+        pass
+
+    def refus(*_):
+        raise ZeroGPUQuotaExceeded("<a>quota</a>")
+
+    s.lire_sur_gpu("abc", refus)
+    assert job.status == "erreur" and "épuisé" in job.error
+
+
+def test_purge_page_fermee(monkeypatch, tmp_path):
+    s = charger(monkeypatch, tmp_path, RETENTION_MIN="60")
+    job = travail(s, tmp_path)
+    s.purger()
+    assert "abc" in s.JOBS
+    job.ready -= 3700
+    s.purger()
+    assert "abc" not in s.JOBS

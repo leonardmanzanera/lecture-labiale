@@ -18,6 +18,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 CODE = os.environ.get("LECTURE_LABIALE_CODE", "").strip()
 COOKIE = "lecture_labiale_acces"
+# Sur huggingface.co l'app s'affiche dans un cadre : le cookie doit y être autorisé, isolé par site.
+DANS_UN_CADRE = os.environ.get("LECTURE_LABIALE_CADRE", "") == "1"
 DUREE_COOKIE_S = 30 * 24 * 3600
 # Limite globale et non par adresse : derrière un hébergeur, l'adresse du visiteur peut être falsifiée.
 MAX_ECHECS = 20
@@ -92,15 +94,21 @@ def proteger(app: FastAPI) -> None:
             return _page("Code incorrect.", 401)
         https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
         reponse = RedirectResponse("/", status_code=303)
-        reponse.set_cookie(COOKIE, _jeton(), max_age=DUREE_COOKIE_S, httponly=True, secure=https, samesite="lax")
+        cadre = DANS_UN_CADRE and https
+        reponse.set_cookie(
+            COOKIE, _jeton(), max_age=DUREE_COOKIE_S, httponly=True, secure=https, samesite="none" if cadre else "lax"
+        )
+        if cadre:
+            reponse.headers["set-cookie"] += "; Partitioned"
         return reponse
 
     @app.middleware("http")
     async def verifier(request: Request, suite):
         chemin = request.url.path
         jeton = request.cookies.get(COOKIE, "")
-        if chemin == "/connexion" or hmac.compare_digest(jeton.encode(), _jeton().encode()):
+        # startup-events : Gradio s'appelle lui-même au démarrage, sans cookie ; cette adresse ne révèle rien.
+        if chemin in ("/connexion", "/gradio_api/startup-events") or hmac.compare_digest(jeton.encode(), _jeton().encode()):
             return await suite(request)
-        if chemin.startswith("/api/"):
+        if chemin.startswith(("/api/", "/gradio_api/")):
             return JSONResponse({"erreur": "Accès expiré : rechargez la page et saisissez le code."}, status_code=401)
         return RedirectResponse("/connexion", status_code=303)

@@ -2,8 +2,6 @@
 
 > Application locale qui retrouve les paroles d'une vidéo muette en lisant les lèvres, et qui mesure son propre taux de réussite. Anglais et français.
 
-![Résultat sur une vidéo muette en anglais](livrables/captures/resultat-anglais.png)
-
 ## Objectif
 
 - Demande initiale (résumée) : une application qui prend en entrée une vidéo MP4 sans son (30 s à 1 min 30), retrouve les paroles à partir des lèvres avec des modèles publics de Hugging Face, interface intuitive et finie, et permet de voir le taux de réussite ; langues anglais et français.
@@ -40,6 +38,13 @@ python app/server.py               # puis ouvrir http://127.0.0.1:8000
 Au premier calcul de taux de réussite depuis l'audio, Whisper « small » (environ 470 Mo) se télécharge depuis Hugging Face.
 
 Variables utiles : `LECTURE_LABIALE_PORT` (8000), `LECTURE_LABIALE_DEVICE` (`cpu` ou `cuda:0`, détecté sinon), `LECTURE_LABIALE_WHISPER` (`small`), `LECTURE_LABIALE_MODELS` (dossier des modèles).
+
+### Mettre en ligne
+
+- **Tout de suite, depuis son ordinateur** : `scripts/mettre_en_ligne.sh` ouvre une adresse publique temporaire (tunnel Cloudflare), protégée par un code.
+- **Hugging Face Spaces gratuit (ZeroGPU)** : voir [deploiement/MODE_EMPLOI.md](deploiement/MODE_EMPLOI.md).
+
+Dans les deux cas : code d'accès obligatoire, vidéos effacées 60 minutes après l'analyse, 2 minutes maximum par vidéo.
 
 ### Mesurer le taux de réussite sur ses propres vidéos
 
@@ -100,7 +105,10 @@ Sources des vidéos de test (non versionnées, usage recherche) : `mortal9826/HD
 - `app/engine/espnet`, `app/engine/pipelines` : code d'inférence d'origine (Imperial College London, Apache 2.0, via le projet Chaplin sous licence MIT), adapté pour Python 3.12.
 - `app/static/` : interface (HTML, CSS, JS sans dépendance, polices Inter et JetBrains Mono embarquées).
 - `scripts/telecharger_modeles.py`, `scripts/banc_essai.py` : téléchargement des modèles, mesure du taux de réussite.
-- `tests/` : tests unitaires (normalisation, calcul d'erreur, découpage).
+- `app/acces.py` : code d'accès de la version en ligne (inactif en local).
+- `app_space.py`, `deploiement/`, `scripts/deployer_space.sh` : version Hugging Face, lecture sur GPU partagé.
+- `scripts/mettre_en_ligne.sh` : mise en ligne temporaire depuis son ordinateur.
+- `tests/` : tests unitaires (normalisation, calcul d'erreur, découpage, protections en ligne, GPU partagé).
 - `DESIGN.md` : style appliqué à l'interface (inspiration vercel, voir plus bas).
 - `models/` (ignoré par Git) : poids téléchargés. `out/` (ignoré) : analyses et vidéos de test.
 - `livrables/` : `lecture-labiale-sources.zip` (sources sans les modèles), `rapport-tests.html` (rapport autonome, à partager tel quel), `captures/` (visages des vidéos françaises floutés).
@@ -129,11 +137,12 @@ Adaptations : Inter à la place de Geist (préférence utilisateur) et JetBrains
 
 - **Fait** : moteur anglais et français ; interface complète (dépôt, progression avec étapes et temps restant, lecteur synchronisé avec sous-titres, vue de la bouche, transcription par passage avec fiabilité, taux de réussite avec alignement mot à mot, exports SRT et TXT, historique local) ; banc d'essai ; 10 tests unitaires ; mesures sur 30 vidéos réelles ; vérification visuelle en 1440 px et 360 px ; cas d'erreur (pas de visage, fichier invalide).
 - **Reste à faire** : modèle français plus performant (aucun modèle public meilleur trouvé à ce jour) ; correction du texte par un modèle de langue (au prix d'un risque d'invention) ; découpage plus fin des silences pour éviter les fins de phrase inventées ; prise en charge de plusieurs visages.
-- **Testé aussi** : installation neuve depuis `requirements.txt` sous Python 3.12 (Linux) et lecture complète d'une vidéo.
-- **Non testé** : installation sous Windows et macOS ; exécution sur GPU ; vidéos de plus de 2 min ; vidéos filmées au téléphone en portrait ; navigateurs Safari et Firefox (testé sous Chromium).
+- **Testé aussi** : macOS (Apple M1, Python 3.11) et vidéos d'iPhone en portrait ; installation neuve depuis `requirements.txt` sous Python 3.12 (Linux) et lecture complète d'une vidéo.
+- **Non testé** : installation sous Windows ; exécution sur GPU, dont le GPU partagé de Hugging Face ; vidéos de plus de 2 min ; navigateurs Safari et Firefox (testé sous Chromium).
 
 ## Journal des sessions
 
 | Date | Ce qui a été fait |
 |---|---|
 | 2026-12-21 | Création : choix et test des modèles (3 candidats), moteur, interface, banc d'essai, mesures anglais et français |
+| 2026-12-22 | Version en ligne : code d'accès, effacement automatique, limites ; mise en ligne temporaire par tunnel ; version Hugging Face gratuite (ZeroGPU), testée en local sur processeur |

@@ -280,7 +280,28 @@
       $("#trt-video").src = `/api/analyses/${id}/video`;
     }
     majTraitement(job);
+    if (job.statut === "a_lire") demanderLecture(id);
     state.timer = setTimeout(() => suivre(id), 1000);
+  }
+
+  // Hugging Face gratuit : passer par le client Gradio impute le calcul au quota du visiteur.
+  // Connexion dès l'ouverture : la page Hugging Face a le temps d'annoncer qui est le visiteur.
+  let clientGpu = null;
+  function connecterGpu() {
+    clientGpu ??= import("./vendor/gradio-client.js").then(({ Client }) => Client.connect(location.origin));
+    clientGpu.catch(() => { clientGpu = null; });
+    return clientGpu;
+  }
+  async function demanderLecture(id) {
+    if (state.lectureDemandee === id) return;
+    state.lectureDemandee = id;
+    try {
+      const client = await connecterGpu();
+      await client.predict("/lire", { job_id: id });
+    } catch (e) {
+      console.error(e);
+      if (state.jobId === id && state.job?.statut === "a_lire") erreur("Le processeur graphique partagé n’a pas pu être joint. Réessayez dans quelques minutes.");
+    }
   }
 
   function erreur(msg) {
@@ -543,6 +564,7 @@
       state.etat = await api("/api/etat");
       $("#nav-device").textContent = state.etat.processeur;
       $("#duree-max").textContent = `${Math.floor(state.etat.max_s / 60)}${NBSP}min`;
+      if (state.etat.gpu_partage) connecterGpu();
       if (state.etat.en_ligne) mentionsEnLigne(state.etat.conservation_min);
       state.etat.langues.forEach((l) => {
         const input = $(`input[name="langue"][value="${l.code}"]`);

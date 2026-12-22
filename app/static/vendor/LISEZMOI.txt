@@ -1,0 +1,3 @@
+@gradio/client 2.9.0 (dist/index.min.js), licence ISC.
+Source : https://github.com/gradio-app/gradio/tree/main/client/js
+Utilisé uniquement par la version Hugging Face (GPU partagé).

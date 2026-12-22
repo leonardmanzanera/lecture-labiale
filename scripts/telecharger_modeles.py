@@ -31,6 +31,41 @@ FILES = {
 }
 
 
+# Copies Hugging Face des modèles anglais, vérifiées identiques à l'original (SHA-256, 2026-12-22).
+# Version figée. Aucune copie connue pour le français.
+MIRRORS = {
+    "LRS3_V_WER19.1": ("Amanvir/LRS3_V_WER19.1", "c0b413f56b164565865a63f00774ee55a9738cc5"),
+    "lm_en_subword": ("Amanvir/lm_en_subword", "f4e39b6d0904b2a900c53a2fff0377796c797bdc"),
+}
+
+
+def download_mirror(dest_dir: Path, expected: str) -> bool:
+    if expected not in MIRRORS:
+        return False
+    from huggingface_hub import hf_hub_download
+
+    repo, revision = MIRRORS[expected]
+    target = dest_dir / expected
+    target.mkdir(parents=True, exist_ok=True)
+    try:
+        for name in ("model.json", "model.pth"):
+            if not (target / name).is_file():
+                hf_hub_download(repo, name, revision=revision, local_dir=target)
+    except Exception as exc:
+        print(f"  copie Hugging Face indisponible ({exc}), essai sur Google Drive")
+        return False
+    print(f"  prêt : {target.relative_to(ROOT)}")
+    return True
+
+
+def installer(lang: str, miroir: bool = False) -> None:
+    print(f"Modèles {lang} :", flush=True)
+    for file_id, sub, expected in FILES[lang]:
+        if miroir and download_mirror(MODELS / sub, expected):
+            continue
+        download(file_id, MODELS / sub, expected)
+
+
 def download(file_id: str, dest_dir: Path, expected: str) -> None:
     target = dest_dir / expected
     if (target / "model.pth").is_file() and (target / "model.json").is_file():
@@ -64,11 +99,10 @@ def download(file_id: str, dest_dir: Path, expected: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--langues", nargs="+", choices=sorted(FILES), default=sorted(FILES))
+    ap.add_argument("--miroir", action="store_true", help="préférer les copies Hugging Face quand elles existent")
     args = ap.parse_args()
     for lang in args.langues:
-        print(f"Modèles {lang} :")
-        for file_id, sub, expected in FILES[lang]:
-            download(file_id, MODELS / sub, expected)
+        installer(lang, args.miroir)
     print("Terminé. Lancez : python app/server.py")
 
 

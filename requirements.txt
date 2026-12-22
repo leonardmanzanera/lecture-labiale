@@ -15,5 +15,6 @@ python-multipart>=0.0.9
 jiwer>=3.0
 num2words>=0.5.13
 faster-whisper>=1.0
+av<19  # faster-whisper 1.2.1 échoue avec av 19 (« metadata_errors »)
 gdown>=5.0
 pillow>=10

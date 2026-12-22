@@ -164,6 +164,28 @@ class Transcription:
         }
 
 
+@dataclass
+class Preparation:
+    """Tout ce qu'il faut pour lire les lèvres, sans la vidéo d'origine."""
+
+    patches: np.ndarray
+    detected: np.ndarray
+    info: dict
+    bounds: list[tuple[int, int]]
+    seconds: float
+
+    def face_ratio(self, k: int) -> float:
+        a, b = self.bounds[k]
+        return float(self.detected[a:b].mean())
+
+    def readable(self, k: int) -> bool:
+        return self.face_ratio(k) >= 0.3
+
+    def passages(self) -> list[np.ndarray | None]:
+        """Images de chaque passage ; None quand le visage est absent."""
+        return [self.patches[a:b] if self.readable(k) else None for k, (a, b) in enumerate(self.bounds)]
+
+
 class LipReadingError(RuntimeError):
     """Erreur présentable à l'utilisateur (message en français)."""
 
@@ -460,28 +482,30 @@ class LipReader:
         score = float(dec) / n_tok if dec is not None else None
         return text, score
 
-    def transcribe(self, path: str | Path, progress: ProgressFn | None = None) -> Transcription:
+    def set_beam(self, beam_size: int) -> None:
+        """Change la largeur du faisceau sans recharger les poids."""
+        search = self.model.beam_search
+        ratio = search.pre_beam_size / search.beam_size
+        search.beam_size = beam_size
+        search.pre_beam_size = int(ratio * beam_size)
+        self.beam_size = beam_size
+
+    def prepare(self, path: str | Path, progress: ProgressFn | None = None) -> Preparation:
+        """Étape 1, processeur : visage, recadrage des lèvres, découpage en passages."""
         t0 = time.perf_counter()
         patches, detected, info = self.extract_mouth(path, progress)
         t1 = time.perf_counter()
+        return Preparation(patches, detected, info, split_points(mouth_motion(patches)), t1 - t0)
 
-        energy = mouth_motion(patches)
-        bounds = split_points(energy)
+    def assemble(self, prep: Preparation, readings: list[tuple[str, float | None]], seconds: float, beam_size: int | None = None) -> Transcription:
+        """Étape 3 : réunit les passages lus."""
+        info = prep.info
         segments: list[Segment] = []
         warnings: list[str] = []
-        for k, (a, b) in enumerate(bounds):
-            if progress:
-                progress("lecture", k / len(bounds), f"Lecture des lèvres : passage {k + 1} sur {len(bounds)}")
-            face_ratio = float(detected[a:b].mean())
-            if face_ratio < 0.3:
-                text, score = "", None
+        for k, ((a, b), (text, score)) in enumerate(zip(prep.bounds, readings, strict=True)):
+            if not prep.readable(k):
                 warnings.append(f"Visage absent entre {a / MODEL_FPS:.0f} s et {b / MODEL_FPS:.0f} s : passage ignoré.")
-            else:
-                text, score = self.recognise(patches[a:b])
-            segments.append(Segment(k, a / MODEL_FPS, b / MODEL_FPS, text, face_ratio, score))
-        t2 = time.perf_counter()
-        if progress:
-            progress("lecture", 1.0, "Lecture terminée")
+            segments.append(Segment(k, a / MODEL_FPS, b / MODEL_FPS, text, prep.face_ratio(k), score))
 
         if info["duration"] > 120:
             warnings.append("Vidéo de plus de 2 minutes : le traitement fonctionne mais il est long sur processeur.")
@@ -490,18 +514,30 @@ class LipReader:
 
         return Transcription(
             language=self.spec.code,
-            duration=len(patches) / MODEL_FPS,
+            duration=len(prep.patches) / MODEL_FPS,
             fps_source=info["fps"],
             width=info["width"],
             height=info["height"],
-            face_ratio=float(detected.mean()),
+            face_ratio=float(prep.detected.mean()),
             segments=segments,
-            timings={"preparation": t1 - t0, "lecture": t2 - t1, "total": t2 - t0},
-            beam_size=self.beam_size,
+            timings={"preparation": prep.seconds, "lecture": seconds, "total": prep.seconds + seconds},
+            beam_size=beam_size or self.beam_size,
             device=self.device,
             warnings=warnings,
-            patches=patches,
+            patches=prep.patches,
         )
+
+    def transcribe(self, path: str | Path, progress: ProgressFn | None = None) -> Transcription:
+        prep = self.prepare(path, progress)
+        t1 = time.perf_counter()
+        readings: list[tuple[str, float | None]] = []
+        for k, passage in enumerate(prep.passages()):
+            if progress:
+                progress("lecture", k / len(prep.bounds), f"Lecture des lèvres : passage {k + 1} sur {len(prep.bounds)}")
+            readings.append(("", None) if passage is None else self.recognise(passage))  # étape 2
+        if progress:
+            progress("lecture", 1.0, "Lecture terminée")
+        return self.assemble(prep, readings, time.perf_counter() - t1)
 
 
 # Le modèle français écrit sans apostrophe : on rétablit les élisions les plus fréquentes, sans ambiguïté.
