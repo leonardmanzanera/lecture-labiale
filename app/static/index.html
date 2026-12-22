@@ -15,7 +15,7 @@
         <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6"/><path d="M7 16c3-4 6-5 9-3 3-2 6-1 9 3-3 4-6 5-9 5s-6-1-9-5z"/><path d="M8 16h16"/></svg>
         <span>Lecture labiale</span>
       </a>
-      <span class="badge badge--mono" title="Les vidéos et les calculs restent sur cet ordinateur">100&nbsp;% local</span>
+      <span class="badge badge--mono" id="badge-lieu" title="Les vidéos et les calculs restent sur cet ordinateur">100&nbsp;% local</span>
       <div class="nav__right">
         <span class="mono mute" id="nav-device">…</span>
         <button class="btn btn--ghost" type="button" data-action="methode">Méthode et limites</button>
@@ -39,7 +39,7 @@
             <div class="dropzone__empty">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
               <p class="dropzone__title">Glissez une vidéo ici ou <span class="link">parcourez vos fichiers</span></p>
-              <p class="mute small">MP4, MOV ou WebM · 30&nbsp;s à 2&nbsp;min conseillé · 5&nbsp;min maximum</p>
+              <p class="mute small">MP4, MOV ou WebM · 30&nbsp;s à 2&nbsp;min conseillé · <span id="duree-max">5&nbsp;min</span> maximum</p>
             </div>
             <div class="dropzone__file" hidden>
               <video id="apercu" muted playsinline preload="metadata"></video>
@@ -148,7 +148,7 @@
             <li data-step="reference">Calcul du taux de réussite</li>
           </ol>
           <p class="mono mute small" id="trt-message" aria-live="polite"></p>
-          <p class="mute small">Vous pouvez laisser cette page ouverte : le calcul se fait sur cet ordinateur, sans envoi en ligne.</p>
+          <p class="mute small" id="note-lieu">Vous pouvez laisser cette page ouverte : le calcul se fait sur cet ordinateur, sans envoi en ligne.</p>
         </div>
       </div>
     </section>

@@ -5,6 +5,7 @@ Lancement : python app/server.py   (puis ouvrir http://127.0.0.1:8000)
 
 from __future__ import annotations
 
+import asyncio
 import os
 import queue
 import shutil
@@ -27,6 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse  # n
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
+from acces import proteger  # noqa: E402
 from engine.evaluation import evaluate, whisper_reference  # noqa: E402
 from engine.lipreader import (  # noqa: E402
     LANGUAGES,
@@ -43,8 +45,12 @@ from engine.lipreader import (  # noqa: E402
 
 DATA_DIR = Path(os.environ.get("LECTURE_LABIALE_DATA", APP_DIR.parent / "out" / "analyses"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-MAX_UPLOAD_MB = 500
-MAX_DURATION_S = 300
+MAX_UPLOAD_MB = int(os.environ.get("LECTURE_LABIALE_MAX_MO", "500"))
+MAX_DURATION_S = int(os.environ.get("LECTURE_LABIALE_MAX_S", "300"))
+# Version en ligne : 0 = pas de limite (comportement local)
+FILE_MAX = int(os.environ.get("LECTURE_LABIALE_FILE_MAX", "0"))
+RETENTION_MIN = int(os.environ.get("LECTURE_LABIALE_RETENTION_MIN", "0"))
+EN_LIGNE = os.environ.get("LECTURE_LABIALE_EN_LIGNE", "") == "1"
 ALLOWED_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
 
 # Poids de chaque étape dans la barre de progression
@@ -182,11 +188,37 @@ def _worker() -> None:
 
 threading.Thread(target=_worker, daemon=True, name="lecture-labiale").start()
 
+
+def purger(maintenant: float | None = None) -> int:
+    """Efface les vidéos et résultats terminés depuis plus de RETENTION_MIN minutes."""
+    limite = (maintenant or time.time()) - RETENTION_MIN * 60
+    with LOCK:
+        perimes = [j for j in JOBS.values() if j.finished is not None and j.finished < limite]
+        for job in perimes:
+            del JOBS[job.id]
+    for job in perimes:
+        shutil.rmtree(job.video_path.parent, ignore_errors=True)
+    return len(perimes)
+
+
+def _menage() -> None:
+    while True:
+        time.sleep(60)
+        try:
+            purger()
+        except Exception:  # pragma: no cover - le ménage doit continuer quoi qu'il arrive
+            traceback.print_exc()
+
+
+if RETENTION_MIN > 0:
+    threading.Thread(target=_menage, daemon=True, name="menage").start()
+
 # --------------------------------------------------------------------------------------
 # API
 # --------------------------------------------------------------------------------------
 
 app = FastAPI(title="Lecture labiale", docs_url="/api/docs", redoc_url=None)
+proteger(app)
 
 
 def _job(job_id: str) -> Job:
@@ -213,6 +245,10 @@ def etat() -> dict:
         "processeur": "GPU (CUDA)" if pick_device().startswith("cuda") else "Processeur (CPU)",
         "ffmpeg": shutil.which("ffmpeg") is not None,
         "file_attente": len(WAITING),
+        "en_ligne": EN_LIGNE,
+        "conservation_min": RETENTION_MIN,
+        "max_mo": MAX_UPLOAD_MB,
+        "max_s": MAX_DURATION_S,
     }
 
 
@@ -230,6 +266,8 @@ async def creer_analyse(
         raise HTTPException(400, f"Le modèle {LANGUAGES[langue].label.lower()} n'est pas installé.")
     if qualite not in QUALITIES:
         raise HTTPException(400, "Qualité inconnue.")
+    if FILE_MAX and len(WAITING) >= FILE_MAX:
+        raise HTTPException(429, "Trop de vidéos en attente. Réessayez dans quelques minutes.")
     name = Path(video.filename or "video.mp4").name
     ext = Path(name).suffix.lower() or ".mp4"
     if ext not in ALLOWED_EXT:
@@ -259,7 +297,8 @@ async def creer_analyse(
 
     # Copie lisible par tous les navigateurs pour la relecture (H.264, sans le son).
     playable = folder / "lecture.mp4"
-    subprocess.run(
+    await asyncio.to_thread(  # hors de la boucle : la conversion ne bloque pas les autres visiteurs
+        subprocess.run,
         ["ffmpeg", "-v", "error", "-y", "-i", str(dest), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
          "-vf", "scale='min(1280,iw)':-2,format=yuv420p", "-movflags", "+faststart", str(playable)],
         check=False,

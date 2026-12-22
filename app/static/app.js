@@ -114,8 +114,9 @@
       erreurFichier("Ce fichier n’est pas une vidéo. Formats acceptés : MP4, MOV, WebM, MKV, AVI.");
       return;
     }
-    if (file.size > 500 * 1048576) {
-      erreurFichier("Fichier trop lourd (plus de 500 Mo). Raccourcissez ou compressez la vidéo.");
+    const maxMo = state.etat?.max_mo ?? 500;
+    if (file.size > maxMo * 1048576) {
+      erreurFichier(`Fichier trop lourd (plus de ${maxMo} Mo). Raccourcissez ou compressez la vidéo.`);
       return;
     }
     state.file = file;
@@ -134,8 +135,9 @@
       v.currentTime = Math.min(1, state.duration / 2);
       const dims = v.videoWidth ? ` · ${v.videoWidth}${NBSP}×${NBSP}${v.videoHeight}` : "";
       $("#fichier-infos").textContent = `${duree(state.duration)} · ${taille(file.size)}${dims}`;
-      if (state.duration > 300) {
-        erreurFichier("Vidéo trop longue : 5 minutes maximum. Coupez-la en plusieurs morceaux.");
+      const maxS = state.etat?.max_s ?? 300;
+      if (state.duration > maxS) {
+        erreurFichier(`Vidéo trop longue : ${Math.floor(maxS / 60)} minutes maximum. Coupez-la en plusieurs morceaux.`);
         $("#btn-lancer").disabled = true;
       } else if (state.duration > 0 && state.duration < 1) {
         erreurFichier("Vidéo trop courte pour être lue.");
@@ -203,7 +205,7 @@
     $("#btn-lancer").disabled = true;
     preparerTraitement(state.file.name, choix("langue"), choix("qualite"));
     $("#trt-video").src = $("#apercu").dataset.url || "";
-    $("#trt-message").textContent = "Envoi de la vidéo au moteur local…";
+    $("#trt-message").textContent = state.etat?.en_ligne ? "Envoi de la vidéo au serveur…" : "Envoi de la vidéo au moteur local…";
     try {
       const { id } = await api("/api/analyses", { method: "POST", body: fd });
       location.hash = `analyse/${id}`;
@@ -520,6 +522,19 @@
     window.addEventListener("hashchange", route);
   }
 
+  // La version hébergée reçoit réellement les vidéos : l'interface doit le dire.
+  function mentionsEnLigne(minutes) {
+    const effacement = minutes ? ` Elle est effacée ${minutes} minutes après la fin de l’analyse.` : "";
+    const badge = $("#badge-lieu");
+    badge.textContent = "démo en ligne";
+    badge.title = `Votre vidéo est envoyée au serveur pour être analysée.${effacement}`;
+    $("#note-lieu").textContent = `Vous pouvez laisser cette page ouverte. Votre vidéo est analysée sur le serveur.${effacement}`;
+    const avis = document.createElement("p");
+    avis.className = "mute small";
+    avis.textContent = `Votre vidéo est envoyée au serveur.${effacement} N’envoyez que des vidéos dont vous avez le droit d’utiliser le contenu. Démonstration non commerciale.`;
+    $("#form-analyse").append(avis);
+  }
+
   async function init() {
     brancher();
     rendreAttentes();
@@ -527,6 +542,8 @@
     try {
       state.etat = await api("/api/etat");
       $("#nav-device").textContent = state.etat.processeur;
+      $("#duree-max").textContent = `${Math.floor(state.etat.max_s / 60)}${NBSP}min`;
+      if (state.etat.en_ligne) mentionsEnLigne(state.etat.conservation_min);
       state.etat.langues.forEach((l) => {
         const input = $(`input[name="langue"][value="${l.code}"]`);
         if (input && !l.disponible) {
